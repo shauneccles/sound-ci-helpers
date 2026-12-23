@@ -1,0 +1,38 @@
+name: Try
+on: push
+permissions:
+  contents: read
+jobs:
+  job:
+    name: ${{ matrix.os }} ${{ matrix.version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, ubuntu-24.04-arm, ubuntu-26.04-arm]
+        version: [before, after]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make the mirror slow
+        run: |
+          cat /etc/apt/apt-mirrors.txt || true
+          grep -rhE '^(URIs|deb) ' /etc/apt/sources.list /etc/apt/sources.list.d || true
+          slow=$(grep -oE '[a-z0-9.-]+\.(archive|ports)\.ubuntu\.com' /etc/apt/apt-mirrors.txt | sort -u)
+          echo "SLOW" $slow
+          echo "127.0.0.1" $slow | sudo tee -a /etc/hosts
+          sudo python3 slow_mirror.py > /tmp/mirror.log 2>&1 &
+          sleep 2
+          curl -m 5 -s http://localhost/x | wc -c
+      - run: echo "started=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1.0.6
+        id: before
+        if: matrix.version == 'before'
+        timeout-minutes: 8
+        continue-on-error: true
+      - uses: ./
+        if: matrix.version == 'after'
+        timeout-minutes: 8
+      - run: |
+          echo "TOOK $(($(date +%s) - started)) s, before=${{ steps.before.outcome }}"
+          pactl info | grep Default || true
