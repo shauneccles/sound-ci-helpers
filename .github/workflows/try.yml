@@ -1,0 +1,26 @@
+name: Try
+on: push
+permissions:
+  contents: read
+jobs:
+  job:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v7
+      - shell: bash
+        run: |
+          sed -i 's/bc44e897/00000000/' windows/setup_sound.ps1
+          git diff --exit-code && exit 1 || true
+      - uses: ./
+        id: setup
+        continue-on-error: true
+      - shell: bash
+        run: |
+          echo "OUTCOME ${{ steps.setup.outcome }}"
+          test "${{ steps.setup.outcome }}" = failure
