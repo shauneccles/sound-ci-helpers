@@ -1,0 +1,36 @@
+name: 'SoundCard 203'
+on: push
+permissions:
+  contents: read
+jobs:
+  job:
+    name: ${{ matrix.os }} ${{ matrix.version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-2025]
+        version: [release-0.4.6, master, pr-203]
+        include:
+          - {version: release-0.4.6, package: 'soundcard==0.4.6'}
+          - {version: master, package: 'git+https://github.com/bastibe/SoundCard@a5cc715683df9f69759adc35bf585f9f2cd07b0a'}
+          - {version: pr-203, package: 'git+https://github.com/bastibe/SoundCard@a0d97548c11bf4d201f4164bbf7a6388c1cf34de'}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install numpy "${{ matrix.package }}"
+      - run: python -c "import platform, sys; print('PYTHON', platform.machine(), sys.version)"; pip freeze
+      - run: python overflow.py || echo "OVERFLOW exit $?"
+      - run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            code=0; python -X faulthandler loopback.py > out.txt 2>&1 || code=$?
+            echo "RUN $i exit $code | $(grep LEVEL out.txt || echo no level)"
+            if [ $code != 0 ]; then sed 's/^/    /' out.txt | tail -40; fi
+          done
