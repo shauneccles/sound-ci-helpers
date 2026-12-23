@@ -1,0 +1,35 @@
+name: Try
+on: push
+permissions:
+  contents: read
+jobs:
+  job:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-15-intel, macos-26-intel]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install numpy sounddevice pyobjc-core pyobjc-framework-Cocoa
+      - run: |
+          sw_vers
+          csrutil status
+          python -m sounddevice # without the action
+          sudo python grant.py
+      - name: As the runner is
+        run: python tap.py
+        timeout-minutes: 3
+        continue-on-error: true
+      - run: |
+          sudo python grant.py grant
+          sudo killall tccd || true
+        continue-on-error: true
+      - name: With the permission
+        run: python tap.py
+        timeout-minutes: 3
