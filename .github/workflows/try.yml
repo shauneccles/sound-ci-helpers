@@ -24,7 +24,7 @@ jobs:
           sudo python grant.py
       - name: As the runner is
         run: |
-          for variant in "private" "private output" "public" "public output"; do
+          for variant in "private"; do
             perl -e 'alarm 60; exec @ARGV' python tap.py $variant || echo "RESULT $variant exit $?"
           done
         timeout-minutes: 5

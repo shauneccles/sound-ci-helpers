@@ -11,6 +11,8 @@ import sounddevice as sd
 from Foundation import NSArray, NSDate, NSDictionary, NSRunLoop
 
 core_audio = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+name = f"What the Mac plays {time.time():.0f}"
+print = __import__("functools").partial(print, flush=True)
 private, with_output = "private" in sys.argv, "output" in sys.argv
 
 
@@ -45,7 +47,7 @@ description.setPrivate_(private)
 tap = ctypes.c_uint32()
 check(core_audio.AudioHardwareCreateProcessTap(ctypes.c_void_p(objc.pyobjc_id(description)), ctypes.byref(tap)))
 settings = {
-    "name": "What the Mac plays",
+    "name": name,
     "uid": f"tap-{time.time()}",
     "private": private,
     "tapautostart": True,
@@ -72,7 +74,7 @@ for device in sd.query_devices():
     print(f"DEV {device['index']} {device['name']} ({device['max_input_channels']} in, {device['max_output_channels']} out)")
 
 try:
-    [device] = [d for d in sd.query_devices() if d["name"] == "What the Mac plays"]
+    [device] = [d for d in sd.query_devices() if d["name"] == name]
     rate = 48000
     tone = 0.5 * np.sin(2 * np.pi * 1000 * np.arange(6 * rate) / rate)
     with wave.open("tone.wav", "wb") as file:
