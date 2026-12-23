@@ -23,13 +23,19 @@ jobs:
           python -m sounddevice # without the action
           sudo python grant.py
       - name: As the runner is
-        run: python tap.py
-        timeout-minutes: 3
+        run: |
+          for variant in "private" "private output" "public" "public output"; do
+            perl -e 'alarm 60; exec @ARGV' python tap.py $variant || echo "RESULT $variant exit $?"
+          done
+        timeout-minutes: 5
         continue-on-error: true
       - run: |
           sudo python grant.py grant
           sudo killall tccd || true
         continue-on-error: true
       - name: With the permission
-        run: python tap.py
-        timeout-minutes: 3
+        run: |
+          for variant in "private" "private output" "public" "public output"; do
+            perl -e 'alarm 60; exec @ARGV' python tap.py $variant || echo "RESULT $variant exit $?"
+          done
+        timeout-minutes: 5

@@ -1,14 +1,25 @@
-"""Record what the Mac plays: a process tap in a private aggregate device, opened with sounddevice."""
+"""Record what the Mac plays: a process tap in an aggregate device, opened with sounddevice."""
 import ctypes
 import subprocess
+import sys
+import time
 import wave
 
 import numpy as np
 import objc
 import sounddevice as sd
-from Foundation import NSArray, NSDictionary
+from Foundation import NSArray, NSDate, NSDictionary, NSRunLoop
 
 core_audio = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+private, with_output = "private" in sys.argv, "output" in sys.argv
+
+
+class Address(ctypes.Structure):
+    _fields_ = [("selector", ctypes.c_uint32), ("scope", ctypes.c_uint32), ("element", ctypes.c_uint32)]
+
+
+def four(code):
+    return int.from_bytes(code, "big")
 
 
 def check(status):
@@ -16,44 +27,69 @@ def check(status):
         raise OSError(f"Core Audio: {status} {status.to_bytes(4, 'big', signed=True)!r}")
 
 
-def devices(when):
-    for device in sd.query_devices():
-        print(f"DEV {when}: {device['index']} {device['name']} ({device['max_input_channels']} in, {device['max_output_channels']} out)")
+def read(thing, selector, into):
+    size = ctypes.c_uint32(ctypes.sizeof(into))
+    address = Address(four(selector), four(b"glob"), 0)
+    check(core_audio.AudioObjectGetPropertyData(thing, ctypes.byref(address), 0, None, ctypes.byref(size), ctypes.byref(into)))
+    return size.value
 
 
-devices("before")
+def ids():
+    found = (ctypes.c_uint32 * 64)()
+    return list(found[: read(1, b"dev#", found) // 4])
+
+
+print("VARIANT", sys.argv[1:], "Core Audio's devices:", ids())
 description = objc.lookUpClass("CATapDescription").alloc().initStereoGlobalTapButExcludeProcesses_(NSArray.array())
-description.setPrivate_(True)
+description.setPrivate_(private)
 tap = ctypes.c_uint32()
 check(core_audio.AudioHardwareCreateProcessTap(ctypes.c_void_p(objc.pyobjc_id(description)), ctypes.byref(tap)))
-print("TAP", tap.value)
-settings = NSDictionary.dictionaryWithDictionary_({
+settings = {
     "name": "What the Mac plays",
-    "uid": "sound-ci-helpers-tap",
-    "private": True,
+    "uid": f"tap-{time.time()}",
+    "private": private,
     "tapautostart": True,
     "taps": [{"uid": description.UUID().UUIDString(), "drift": True}],
-})
+}
+if with_output:
+    default = ctypes.c_uint32()
+    read(1, b"dOut", default)
+    uid = ctypes.c_void_p()
+    read(default.value, b"uid ", uid)
+    uid = str(objc.objc_object(c_void_p=uid.value))
+    settings |= {"master": uid, "subdevices": [{"uid": uid}]}
+settings = NSDictionary.dictionaryWithDictionary_(settings)
 aggregate = ctypes.c_uint32()
 check(core_audio.AudioHardwareCreateAggregateDevice(ctypes.c_void_p(objc.pyobjc_id(settings)), ctypes.byref(aggregate)))
-print("AGGREGATE", aggregate.value)
-devices("after, same PortAudio")
+print("TAP", tap.value, "AGGREGATE", aggregate.value)
+start = time.monotonic()
+while aggregate.value not in ids() and time.monotonic() - start < 5:
+    NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.05))
+print(f"Core Audio's devices after {time.monotonic() - start:.2f} s:", ids())
 sd._terminate()
 sd._initialize()
-devices("after, PortAudio started again")
+for device in sd.query_devices():
+    print(f"DEV {device['index']} {device['name']} ({device['max_input_channels']} in, {device['max_output_channels']} out)")
 
-rate = 48000
-tone = 0.5 * np.sin(2 * np.pi * 1000 * np.arange(6 * rate) / rate)
-with wave.open("tone.wav", "wb") as file:
-    file.setparams((1, 2, rate, 0, "NONE", ""))
-    file.writeframes((tone * 32767).astype("<i2").tobytes())
-[device] = [d for d in sd.query_devices() if d["name"] == "What the Mac plays"]
-player = subprocess.Popen(["afplay", "tone.wav"])
-rate = int(device["default_samplerate"])
-sound = sd.rec(3 * rate, samplerate=rate, channels=2, device=device["index"], blocking=True)[rate:, 0]
-player.wait()
-level = np.sqrt(np.mean(sound**2))
-peak = np.argmax(np.abs(np.fft.rfft(sound))) * rate / len(sound)
-print(f"RESULT at {rate} Hz: level {level:.3f}, loudest at {peak:.0f} Hz")
-core_audio.AudioHardwareDestroyAggregateDevice(aggregate)
-core_audio.AudioHardwareDestroyProcessTap(tap)
+try:
+    [device] = [d for d in sd.query_devices() if d["name"] == "What the Mac plays"]
+    rate = 48000
+    tone = 0.5 * np.sin(2 * np.pi * 1000 * np.arange(6 * rate) / rate)
+    with wave.open("tone.wav", "wb") as file:
+        file.setparams((1, 2, rate, 0, "NONE", ""))
+        file.writeframes((tone * 32767).astype("<i2").tobytes())
+    player = subprocess.Popen(["afplay", "tone.wav"])
+    rate = int(device["default_samplerate"])
+    channels = device["max_input_channels"]
+    sound = sd.rec(3 * rate, samplerate=rate, channels=channels, device=device["index"], blocking=True)[rate:]
+    player.wait()
+    for channel in range(channels):
+        one = sound[:, channel]
+        level = np.sqrt(np.mean(one**2))
+        peak = np.argmax(np.abs(np.fft.rfft(one))) * rate / len(one)
+        print(f"RESULT {sys.argv[1:]} channel {channel} at {rate} Hz: level {level:.3f}, loudest at {peak:.0f} Hz")
+except Exception as error:
+    print("RESULT", sys.argv[1:], type(error).__name__, error)
+finally:
+    core_audio.AudioHardwareDestroyAggregateDevice(aggregate)
+    core_audio.AudioHardwareDestroyProcessTap(tap)
