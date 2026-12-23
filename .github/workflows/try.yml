@@ -10,32 +10,40 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26, macos-15-intel, macos-26-intel]
+        os: [macos-15, macos-26, macos-26-intel]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: pip install numpy sounddevice pyobjc-core pyobjc-framework-Cocoa
+      - run: pip install numpy sounddevice pyobjc-core pyobjc-framework-Cocoa catap
       - run: |
           sw_vers
           csrutil status
           python -m sounddevice # without the action
           sudo python grant.py
-      - name: As the runner is
-        run: |
-          for variant in "private"; do
-            perl -e 'alarm 60; exec @ARGV' python tap.py $variant || echo "RESULT $variant exit $?"
+      - run: |
+          cat > trial.sh <<'END'
+          for variant in "private" "private autostart" "private output" "private output autostart"; do
+            perl -e 'alarm 40; exec @ARGV' python tap.py $variant || echo "RESULT $variant exit $?"
           done
-        timeout-minutes: 5
+          perl -e 'alarm 40; exec @ARGV' python without_portaudio.py || echo "RESULT catap exit $?"
+          END
+      - name: As the runner is
+        run: bash trial.sh
+        timeout-minutes: 6
+        continue-on-error: true
+      - run: |
+          log show --last 4m --style compact --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AudioCapture"' | cut -c1-500 | sed 's/^/LOG /' | tail -40
         continue-on-error: true
       - run: |
           sudo python grant.py grant
-          sudo killall tccd || true
+          sudo killall tccd coreaudiod || true
+          sleep 5
         continue-on-error: true
       - name: With the permission
-        run: |
-          for variant in "private" "private output" "public" "public output"; do
-            perl -e 'alarm 60; exec @ARGV' python tap.py $variant || echo "RESULT $variant exit $?"
-          done
-        timeout-minutes: 5
+        run: bash trial.sh
+        timeout-minutes: 6
+        continue-on-error: true
+      - run: |
+          log show --last 4m --style compact --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AudioCapture"' | cut -c1-500 | sed 's/^/LOG /' | tail -40

@@ -1,5 +1,6 @@
 """Record what the Mac plays: a process tap in an aggregate device, opened with sounddevice."""
 import ctypes
+import faulthandler
 import subprocess
 import sys
 import time
@@ -50,7 +51,7 @@ settings = {
     "name": name,
     "uid": f"tap-{time.time()}",
     "private": private,
-    "tapautostart": True,
+    "tapautostart": "autostart" in sys.argv,
     "taps": [{"uid": description.UUID().UUIDString(), "drift": True}],
 }
 if with_output:
@@ -81,9 +82,15 @@ try:
         file.setparams((1, 2, rate, 0, "NONE", ""))
         file.writeframes((tone * 32767).astype("<i2").tobytes())
     player = subprocess.Popen(["afplay", "tone.wav"])
+    faulthandler.dump_traceback_later(25)
     rate = int(device["default_samplerate"])
     channels = device["max_input_channels"]
-    sound = sd.rec(3 * rate, samplerate=rate, channels=channels, device=device["index"], blocking=True)[rate:]
+    blocks = []
+    with sd.InputStream(samplerate=rate, channels=channels, device=device["index"], callback=lambda data, *_: blocks.append(data.copy())) as stream:
+        print("OPEN", stream.active)
+        time.sleep(4)
+    print("RESULT", sys.argv[1:], len(blocks), "blocks")
+    sound = np.concatenate(blocks)[rate:]
     player.wait()
     for channel in range(channels):
         one = sound[:, channel]
