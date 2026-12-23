@@ -1,0 +1,41 @@
+name: 'Recording'
+on: push
+permissions:
+  contents: read
+jobs:
+  job:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm, ubuntu-24.04, ubuntu-26.04, macos-15-intel, macos-26-intel, macos-15]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install numpy sounddevice
+      - run: python record.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $store = "SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+          foreach ($key in "HKLM:\$store", "HKCU:\$store", "HKCU:\$store\NonPackaged") {
+            Write-Host "CONSENT $key = $((Get-ItemProperty $key -ErrorAction SilentlyContinue).Value)"
+          }
+          reg add "HKLM\$store" /v Value /t REG_SZ /d Allow /f
+          Write-Host "CONSENT allowed for the machine"
+      - if: runner.os == 'Windows'
+        run: python record.py
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $store = "SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+          reg add "HKCU\$store" /v Value /t REG_SZ /d Allow /f
+          reg add "HKCU\$store\NonPackaged" /v Value /t REG_SZ /d Allow /f
+          Write-Host "CONSENT allowed for the user too"
+      - if: runner.os == 'Windows'
+        run: python record.py
