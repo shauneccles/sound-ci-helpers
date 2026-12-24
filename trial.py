@@ -37,8 +37,8 @@ def main():
         file.setparams((2, 2, rate, 0, "NONE", ""))
         file.writeframes((tone * 32767).astype("<i2").tobytes())
 
-    def hear(what, seconds):
-        [device] = [d["index"] for d in sd.query_devices() if d["name"] == "Trial [Loopback]"]
+    def hear(what, seconds, name="Trial [Loopback]"):
+        [device] = [d["index"] for d in sd.query_devices() if d["name"] == name]
         blocks, statuses = [], []
 
         def callback(data, frames, when, status):
@@ -55,22 +55,38 @@ def main():
         levels = [float(np.sqrt(np.mean(s**2))) for s in seconds_heard]
         peaks = {int(p) for s in seconds_heard for p in np.argsort(np.abs(np.fft.rfft(s)))[-2:]}
         say(what, f"heard {len(sound) / rate:.2f} s of {seconds}, level {min(levels, default=0):.3f} to {max(levels, default=0):.3f}, peaks {sorted(peaks)} Hz, {len(statuses)} overflows")
+        return min(levels, default=0)
 
-    if "quiet" in VARIANT:
-        hear("nothing playing", 3)
-    player = subprocess.Popen(["afplay", path])
+    def play():
+        return subprocess.Popen(["afplay", path])
+
+    player = play()
     time.sleep(1)
-    hear("RESULT " + "+".join(VARIANT), 5)
-    sd._terminate()
-    sd._initialize()
-    hear("RESULT restarted " + "+".join(VARIANT), 4)
+    for i in range(1, 7):
+        heard = hear(f"RESULT {VARIANT[0]} {i}, player {player.poll()}", 5)
+        if heard < 0.1:
+            say("SILENT: a second player")
+            second = play()
+            time.sleep(1)
+            heard = hear("SILENT, with a second player", 3)
+            second.kill()
+            if heard < 0.1:
+                sd._terminate()
+                say("SILENT: a new loopback", add_loopback("Second [Loopback]"))
+                sd._initialize()
+                hear("SILENT, through a new loopback", 3, "Second [Loopback]")
+                second = play()
+                time.sleep(1)
+                hear("SILENT, new loopback and player", 3, "Second [Loopback]")
+                second.kill()
+            break
     player.kill()
     monitor.stop()
     say("device changes seen:", len(changes))
     say("done")
 
 
-threading.Timer(40, lambda: (say("gave up"), os._exit(1))).start()
+threading.Timer(90, lambda: (say("gave up"), os._exit(1))).start()
 try:
     main()
 except BaseException:
