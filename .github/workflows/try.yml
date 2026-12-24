@@ -11,26 +11,40 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26, macos-26-intel]
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: pip install numpy sounddevice pyinstaller pyobjc-framework-Quartz "audio-hotplug @ git+https://github.com/LedFx/audio-hotplug@feat/macos-loopback"
+      - run: pip install aiohttp numpy
       - run: |
           sw_vers
           uname -m
           mkdir shots
-          APP=WithText pyinstaller -y trial.spec 2>&1 | tail -1
-      - run: bash allow.sh kTCCServiceAudioCapture 2
-      - run: bash allow.sh kTCCServiceMicrophone 2
-      - run: bash run.sh WithText first
-      - run: bash run.sh WithText second
-      - run: |
-          sudo killall coreaudiod; sleep 5
-          bash run.sh WithText after-a-restart
-      - run: |
-          sudo killall coreaudiod; sleep 40
-          bash run.sh WithText after-a-restart-and-a-wait
-      - run: |
-          log show --last 6m --style compact --predicate 'process == "afplay" OR (process == "coreaudiod" AND (messageType == error OR messageType == fault))' | grep -iE 'afplay|tap|error' | cut -c1-260 | tail -40 | sed 's/^/OUT /'
+          [ "$(uname -m)" = arm64 ] && arch=arm64 || arch=intel
+          gh run download 51485258881 -R LedFx/LedFx -n release-osx-$arch
+          tar -xzf LedFx-*.tar.gz
+          echo "APP=$PWD/$(ls -d LedFx-*.app)" >> "$GITHUB_ENV"
+          codesign -dv LedFx-*.app 2>&1 | sed 's/^/OUT /'
+          plutil -p LedFx-*.app/Contents/Info.plist | grep Usage | sed 's/^/OUT /'
+          python - <<'E'
+          import wave
+          import numpy as np
+          rate = 48000
+          t = np.arange(25 * rate) / rate
+          tone = 0.5 * np.sin(2 * np.pi * np.outer(t, [1000, 500]))
+          with wave.open("tone.wav", "wb") as f:
+              f.setparams((2, 2, rate, 0, "NONE", ""))
+              f.writeframes((tone * 32767).astype("<i2").tobytes())
+          E
+      - run: bash app.sh nobody-answers 2
+      - run: bash allow.sh kTCCServiceAudioCapture 2; bash allow.sh kTCCServiceMicrophone 2
+      - run: bash app.sh both-allowed 4
+      - run: bash app.sh both-allowed-again 4
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots
