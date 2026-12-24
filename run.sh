@@ -15,4 +15,4 @@ for i in $(seq 1 40); do
 done
 echo "=== $1, round $2"
 sed 's/^/OUT /' "$log"
-log show --start "$begin" --style compact --predicate 'subsystem == "com.apple.TCC"' | grep -E 'AUTHREQ_(PROMPTING|RESULT)|Refusing|preflight=no' | grep -oE 'AUTHREQ_[A-Z]+|service=[A-Za-z]+|authValue=[0-9]+|authReason=[0-9]+|preflight=[a-z]+|Refusing.*|Sub:\{[^}]*\}' | paste -sd' ' - | sed 's/AUTHREQ/\nOUT TCC AUTHREQ/g' | grep -E 'example|preflight=no|RESULT' | sort | uniq -c | sort -rn | head -14 | sed 's/^/OUT /'
+log show --start "$begin" --style compact --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AUTHREQ_PROMPTING"' | grep -oE 'service=[A-Za-z]+, subject=Sub:\{[^}]*\}' | sort | uniq -c | sed 's/^/OUT macOS asks: /'
