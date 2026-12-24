@@ -3,7 +3,7 @@
 log="/tmp/$1-$2.log"
 touch "$log"
 begin=$(date '+%Y-%m-%d %H:%M:%S')
-open -n "dist/$1.app" --args "$log"
+open -n "dist/$1.app" --args "$log" "$2"
 for i in $(seq 1 40); do
   sleep 3
   if [ "$i" -le 3 ]; then
