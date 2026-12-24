@@ -62,7 +62,7 @@ def main():
     say("done")
 
 
-threading.Timer(150, lambda: (say("gave up"), os._exit(1))).start()
+threading.Timer(75, lambda: (say("gave up"), os._exit(1))).start()
 try:
     main()
 except BaseException:
