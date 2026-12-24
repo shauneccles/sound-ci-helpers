@@ -25,6 +25,6 @@ jobs:
       - run: bash allow.sh kTCCServiceAudioCapture 2
       - run: bash allow.sh kTCCServiceMicrophone 2
       - run: |
-          for variant in mono+sameuid mono mono+drift mono+runloop mono+autostart mono+drift+runloop stereo stereo+sameuid stereo+drift+runloop; do
+          for variant in plain monitor quiet monitor+quiet plain monitor quiet monitor+quiet; do
             bash run.sh WithText $variant
           done
