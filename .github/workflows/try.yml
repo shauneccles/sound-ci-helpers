@@ -6,7 +6,7 @@ jobs:
   job:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -16,34 +16,19 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: pip install numpy sounddevice pyobjc-core pyobjc-framework-Cocoa catap
+      - run: pip install numpy sounddevice pyobjc-core pyobjc-framework-Cocoa pyinstaller
       - run: |
           sw_vers
-          csrutil status
-          python -m sounddevice # without the action
-          sudo python grant.py
-      - run: |
-          cat > trial.sh <<'END'
-          for variant in "private" "private autostart" "private output" "private output autostart"; do
-            perl -e 'alarm 40; exec @ARGV' python tap.py $variant || echo "RESULT $variant exit $?"
-          done
-          perl -e 'alarm 40; exec @ARGV' python without_portaudio.py || echo "RESULT catap exit $?"
-          END
-      - name: As the runner is
-        run: bash trial.sh
-        timeout-minutes: 6
-        continue-on-error: true
-      - run: |
-          log show --last 4m --style compact --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AudioCapture"' | cut -c1-500 | sed 's/^/LOG /' | tail -40
-        continue-on-error: true
-      - run: |
-          sudo python grant.py grant
-          sudo killall tccd coreaudiod || true
-          sleep 5
-        continue-on-error: true
-      - name: With the permission
-        run: bash trial.sh
-        timeout-minutes: 6
-        continue-on-error: true
-      - run: |
-          log show --last 4m --style compact --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "AudioCapture"' | cut -c1-500 | sed 's/^/LOG /' | tail -40
+          uname -m
+          mkdir shots
+          APP=WithText pyinstaller -y trial.spec 2>&1 | tail -3
+          APP=WithoutText pyinstaller -y trial.spec 2>&1 | tail -3
+          codesign -dv dist/WithText.app 2>&1 | grep -i signature
+      - run: bash run.sh WithText 1
+      - run: bash run.sh WithText 2
+      - run: bash run.sh WithoutText 1
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots
