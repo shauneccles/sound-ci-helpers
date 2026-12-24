@@ -6,7 +6,7 @@ jobs:
   job:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -16,44 +16,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: pip install numpy sounddevice pyobjc-core pyobjc-framework-Cocoa pyobjc-framework-Quartz catap pyinstaller
+      - run: pip install numpy sounddevice pyinstaller pyobjc-framework-Quartz "audio-hotplug @ git+https://github.com/LedFx/audio-hotplug@feat/macos-loopback"
       - run: |
           sw_vers
           uname -m
           mkdir shots
           APP=WithText pyinstaller -y trial.spec 2>&1 | tail -1
-          APP=Direct pyinstaller -y trial.spec 2>&1 | tail -1
-      - name: Let the runner show prompts
-        run: |
-          ps ax -o command | grep -i notification | grep -v grep | sed 's/^/OUT runs /' || true
-          { launchctl print-disabled gui/501; sudo launchctl print-disabled system; } | grep -iE 'notif' | sed 's/^/OUT /' || true
-          ls /System/Library/LaunchAgents | grep -i notif | sed 's/^/OUT agent /' || true
-          for agent in com.apple.UserNotificationCenter com.apple.UserNotificationCenterAgent com.apple.notificationcenterui.agent com.apple.notificationcenterui; do
-            launchctl enable gui/501/$agent || true
-            launchctl kickstart -k gui/501/$agent 2>&1 | sed "s/^/OUT $agent /" || true
-          done
-          for plist in /System/Library/LaunchAgents/*otification*enter*; do launchctl bootstrap gui/501 "$plist" 2>&1 | sed 's/^/OUT /' || true; done
-          sleep 3
-          ps ax -o command | grep -i notification | grep -v grep | sed 's/^/OUT now runs /' || true
       - run: bash allow.sh kTCCServiceAudioCapture 2
-      - run: bash run.sh Direct system-audio-allowed
-      - run: bash run.sh WithText system-audio-allowed
       - run: bash allow.sh kTCCServiceMicrophone 2
       - run: bash run.sh WithText both-allowed
       - run: bash allow.sh kTCCServiceAudioCapture 0
-      - run: bash run.sh Direct system-audio-denied
       - run: bash run.sh WithText system-audio-denied
-      - run: |
-          tccutil reset All com.example.direct
-          tccutil reset All com.example.withtext
-          sudo killall coreaudiod; sleep 5
-          python -c "import ctypes, CoreFoundation as c; print('OUT alert', c.CFUserNotificationCreate(None, 20, 0, None, {'AlertHeader': 'Can this runner show an alert?'}))"
-          sleep 2; python windows.py; screencapture -x shots/alert.png
-      - run: bash run.sh Direct prompt
-      - run: |
-          log show --last 3m --style compact --predicate 'process == "UserNotificationCenter" OR (process == "tccd" AND eventMessage CONTAINS[c] "notification")' | cut -c1-300 | tail -15 | sed 's/^/OUT /'
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: shots-${{ matrix.os }}
-          path: shots

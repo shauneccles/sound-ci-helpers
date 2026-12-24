@@ -17,19 +17,22 @@ def say(*words):
 def main():
     import numpy as np
 
-    from mac_loopback import add_loopback
+    from audio_hotplug import add_loopback, create_monitor
 
     say("uid", os.getuid(), "euid", os.geteuid())
-    add_loopback("Trial [Loopback]")
-    say("added the loopback")
+    say("added the loopback:", add_loopback("Trial [Loopback]"))
+    changes = []
+    monitor = create_monitor(debounce_ms=50)
+    monitor.start(lambda: changes.append(1))
     import sounddevice as sd
 
     say([d["name"] for d in sd.query_devices()])
     rate = 48000
-    tone = 0.5 * np.sin(2 * np.pi * 1000 * np.arange(60 * rate) / rate)
+    seconds = np.arange(60 * rate) / rate
+    tone = 0.5 * np.sin(2 * np.pi * np.outer(seconds, [1000, 500]))  # left, right
     path = sys.argv[1] + ".wav"
     with wave.open(path, "wb") as file:
-        file.setparams((1, 2, rate, 0, "NONE", ""))
+        file.setparams((2, 2, rate, 0, "NONE", ""))
         file.writeframes((tone * 32767).astype("<i2").tobytes())
 
     def hear(what, seconds):
@@ -42,13 +45,13 @@ def main():
                 statuses.append(str(status))
 
         say(what, "opening")
-        with sd.InputStream(device=device, samplerate=rate, channels=2, callback=callback):
+        with sd.InputStream(device=device, samplerate=rate, channels=1, dtype=np.float32, latency="low", blocksize=rate // 60, callback=callback):
             say(what, "opened")
             time.sleep(seconds)
         sound = np.concatenate(blocks)[:, 0] if blocks else np.zeros(0)
         seconds_heard = [sound[i : i + rate] for i in range(rate, len(sound) - rate, rate)]
         levels = [float(np.sqrt(np.mean(s**2))) for s in seconds_heard]
-        peaks = {int(np.argmax(np.abs(np.fft.rfft(s)))) for s in seconds_heard}
+        peaks = {int(p) for s in seconds_heard for p in np.argsort(np.abs(np.fft.rfft(s)))[-2:]}
         say(what, f"heard {len(sound) / rate:.2f} s of {seconds}, level {min(levels, default=0):.3f} to {max(levels, default=0):.3f}, peaks {sorted(peaks)} Hz, {len(statuses)} overflows")
 
     hear("nothing playing", 5)
@@ -59,6 +62,8 @@ def main():
     sd._initialize()
     hear("tone, PortAudio restarted", 6)
     player.kill()
+    monitor.stop()
+    say("device changes seen:", len(changes))
     say("done")
 
 
